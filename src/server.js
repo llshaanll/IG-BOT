@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { isDuplicate, markProcessed, insertEvent } from './db/event.repository.js';
 import { addToIncoming } from './queues/incoming.queue.js';
 import configRouter from './config-service/config.router.js';
 import { errorHandler } from './middleware/error-handler.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
 function verifySignature(req, res, buf) {
@@ -111,6 +114,16 @@ app.get('/webhook', (req, res) => {
 // JSON body parser for config API routes
 app.use('/api', express.json());
 app.use('/api', configRouter);
+
+// Serve frontend static files in production
+const frontendDist = path.join(__dirname, '..', 'frontend', 'dist');
+app.use(express.static(frontendDist));
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/webhook') || req.path === '/health') {
+    return next();
+  }
+  res.sendFile(path.join(frontendDist, 'index.html'));
+});
 
 // Centralized error handler
 app.use(errorHandler);
