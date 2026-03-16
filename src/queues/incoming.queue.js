@@ -1,7 +1,7 @@
 import { Queue } from 'bullmq';
-import connection from '../../redis.js';
+import { createConnection } from '../../redis.js';
 
-const incomingQueue = new Queue('incoming', { connection });
+const incomingQueue = new Queue('incoming', { connection: createConnection('IncomingQueue') });
 
 export async function addToIncoming(event) {
   await incomingQueue.add('webhook-event', event, {

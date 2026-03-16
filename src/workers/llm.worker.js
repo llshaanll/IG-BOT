@@ -14,7 +14,8 @@ export class LLMWorker {
     const engine = process.env.AI_ENGINE || 'claude';
     const prompt = buildPrompt(rule, history, text, type, fromUsername);
     const stdout = await askCLI(prompt, engine);
-    const reply = parseResponse(stdout, engine);
+    console.log(`[LLM] Raw stdout (first 200 chars): ${stdout.substring(0, 200)}`);
+    const reply = parseResponse(stdout, engine, rule.destination);
 
     return reply;
   }
@@ -51,7 +52,10 @@ function askCLI(prompt, engine) {
     : ['-p'];
 
   return new Promise((resolve, reject) => {
-    const proc = spawn(engine, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(engine, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      shell: true, // Required on Windows to find global npm binaries
+    });
     let stdout = '';
     let stderr = '';
 
@@ -74,28 +78,43 @@ function askCLI(prompt, engine) {
   });
 }
 
-function parseResponse(stdout, engine) {
+function parseResponse(stdout, engine, fallbackDestination) {
   let raw = stdout.trim();
 
   // Claude wraps output in { "result": "..." } envelope
   if (engine === 'claude') {
-    const outer = JSON.parse(raw);
-    raw = outer.result ?? raw;
+    try {
+      const outer = JSON.parse(raw);
+      raw = outer.result ?? raw;
+    } catch {
+      // Not JSON envelope, use as-is
+    }
   }
 
-  // Strip markdown fences if LLM added them
-  raw = raw.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim();
+  // Strip markdown fences if LLM added them (including leading whitespace/newlines)
+  raw = raw.replace(/^\s*```json\s*\n?/, '').replace(/\n?\s*```\s*$/, '').trim();
 
-  const reply = JSON.parse(raw);
-
-  if (!reply.message || !reply.destination) {
-    throw new Error('LLM response missing required fields (message, destination)');
+  // Try parsing as JSON first
+  try {
+    const reply = JSON.parse(raw);
+    if (reply.message && reply.destination) {
+      return {
+        message: reply.message,
+        destination: reply.destination,
+        tone_used: reply.tone_used ?? 'unknown',
+        confidence: reply.confidence ?? 0.8,
+      };
+    }
+  } catch {
+    // LLM returned plain text — use it directly
   }
 
+  // Fallback: treat the raw text as the message
+  console.log(`[LLM] Response was plain text, using as-is: "${raw.substring(0, 100)}..."`);
   return {
-    message: reply.message,
-    destination: reply.destination,
-    tone_used: reply.tone_used ?? 'unknown',
-    confidence: reply.confidence ?? 0,
+    message: raw,
+    destination: fallbackDestination,
+    tone_used: 'auto',
+    confidence: 0.7,
   };
 }

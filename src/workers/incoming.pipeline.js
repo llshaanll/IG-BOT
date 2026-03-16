@@ -1,9 +1,12 @@
 import { Worker } from 'bullmq';
-import connection from '../../redis.js';
+import { createConnection } from '../../redis.js';
+const connection = createConnection('IncomingWorker');
 import { enrich } from '../engines/context.engine.js';
 import { distribute } from './load.distributor.js';
 import { addToOutgoing } from '../queues/outgoing.queue.js';
 import { appendToConversation } from '../db/context.repository.js';
+
+console.log('[Incoming] Worker started, polling incoming queue');
 
 const incomingWorker = new Worker('incoming', async (job) => {
   const event = job.data;

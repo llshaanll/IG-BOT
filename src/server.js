@@ -39,8 +39,21 @@ function parseEvents(body) {
 
     // DMs and story replies
     for (const msg of entry.messaging ?? []) {
+      // Skip echo messages (sent by our own account) and read receipts
+      if (msg.message?.is_echo) {
+        console.log(`[Webhook] Skipping echo message: ${msg.message?.mid}`);
+        continue;
+      }
+      if (msg.read) {
+        continue; // Read receipt, not a real message
+      }
+      if (!msg.message) {
+        continue; // Delivery receipt or other non-message event
+      }
+
       const isStoryReply = msg.referral?.source?.type === 'STORY';
 
+      console.log(`[Webhook] Incoming: "${msg.message?.text ?? ''}"`);
       events.push({
         eventId: msg.message?.mid,
         type: isStoryReply ? 'story_reply' : 'dm',
@@ -79,6 +92,7 @@ function parseEvents(body) {
 app.post('/webhook', (req, res) => {
   res.sendStatus(200);
 
+  console.log(`[Webhook] Raw body:`, JSON.stringify(req.body, null, 2));
   const events = parseEvents(req.body);
   console.log(`[Webhook] Received ${events.length} events`);
 

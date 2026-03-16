@@ -8,6 +8,13 @@ export async function getRuleByMediaId(mediaId) {
   return rows[0] ?? null;
 }
 
+export async function getDefaultDmRule() {
+  const { rows } = await pool.query(
+    "SELECT * FROM reply_rules WHERE media_id = '__default_dm__' AND active = true"
+  );
+  return rows[0] ?? null;
+}
+
 export async function getConversationHistory(threadKey) {
   const { rows } = await pool.query(
     'SELECT history FROM conversations WHERE thread_key = $1',

@@ -1,8 +1,8 @@
 import { Queue } from 'bullmq';
-import connection from '../../redis.js';
+import { createConnection } from '../../redis.js';
 
 const outgoingQueue = new Queue('outgoing', {
-  connection,
+  connection: createConnection('OutgoingQueue'),
   defaultJobOptions: {
     attempts: 3,
     backoff: {

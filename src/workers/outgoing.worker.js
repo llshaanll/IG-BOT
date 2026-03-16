@@ -1,5 +1,6 @@
 import { Worker } from 'bullmq';
-import connection from '../../redis.js';
+import { createConnection } from '../../redis.js';
+const connection = createConnection('OutgoingWorker');
 import { services } from '../services/index.js';
 import pool from '../db/index.js';
 
@@ -25,12 +26,15 @@ async function updateEventStatus(eventId, status, aiMessage) {
   );
 }
 
+console.log('[Outgoing] Worker started, polling outgoing queue');
+
 const outgoingWorker = new Worker('outgoing', async (job) => {
   const { eventId, destination, message, accountId, senderId, commentId, mediaId, ruleId } = job.data;
 
-  // Anti-spam: prevent duplicate DMs
-  if (destination === 'dm' || destination === 'story_reply') {
-    if (await isDmAlreadySent(mediaId, senderId, ruleId)) {
+  // Anti-spam: prevent duplicate DMs (skip for default DM rule — those are ongoing conversations)
+  const isDefaultDm = mediaId === null && ruleId != null;
+  if ((destination === 'dm' || destination === 'story_reply') && !isDefaultDm) {
+    if (await isDmAlreadySent(mediaId ?? '__default_dm__', senderId, ruleId)) {
       console.log(`[Outgoing] Anti-spam: DM already sent to ${senderId} for rule ${ruleId} on ${mediaId}`);
       await updateEventStatus(eventId, 'skipped', message);
       return;
@@ -39,6 +43,9 @@ const outgoingWorker = new Worker('outgoing', async (job) => {
 
   const service = services[destination];
   if (!service) throw new Error(`Unknown destination: ${destination}`);
+
+
+  console.log(`[Outgoing] Sending ${destination} to ${senderId}: ${eventId}`);
 
   try {
     await service.send({
@@ -49,7 +56,7 @@ const outgoingWorker = new Worker('outgoing', async (job) => {
     });
 
     if (destination === 'dm' || destination === 'story_reply') {
-      await logDmSent(mediaId, senderId, ruleId);
+      await logDmSent(mediaId ?? '__default_dm__', senderId, ruleId);
     }
 
     await updateEventStatus(eventId, 'delivered', message);
