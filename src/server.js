@@ -120,9 +120,12 @@ async function processEvent(event) {
 
 app.get('/webhook', (req, res) => {
   if (req.query['hub.verify_token'] === process.env.VERIFY_TOKEN) {
-    // Sanitize challenge value — Meta sends a numeric string, reflect it as plain text
-    const challenge = String(req.query['hub.challenge'] ?? '');
-    res.type('text/plain').send(challenge);
+    // Meta sends a numeric challenge string — validate before reflecting
+    const raw = req.query['hub.challenge'];
+    if (typeof raw !== 'string' || !/^[a-zA-Z0-9_.-]+$/.test(raw)) {
+      return res.sendStatus(400);
+    }
+    res.type('text/plain').send(raw);
   } else {
     res.sendStatus(403);
   }
