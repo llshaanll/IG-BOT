@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { isDuplicate, markProcessed, insertEvent } from './db/event.repository.js';
 import { addToIncoming } from './queues/incoming.queue.js';
 import configRouter from './config-service/config.router.js';
@@ -98,7 +99,7 @@ app.post('/webhook', (req, res) => {
 
   for (const event of events) {
     processEvent(event).catch((err) => {
-      console.error(`[Webhook] Failed to process ${event.eventId}:`, err.message);
+      console.error('[Webhook] Failed to process %s: %s', event.eventId, err.message);
     });
   }
 });
@@ -119,7 +120,9 @@ async function processEvent(event) {
 
 app.get('/webhook', (req, res) => {
   if (req.query['hub.verify_token'] === process.env.VERIFY_TOKEN) {
-    res.send(req.query['hub.challenge']);
+    // Sanitize challenge value — Meta sends a numeric string, reflect it as plain text
+    const challenge = String(req.query['hub.challenge'] ?? '');
+    res.type('text/plain').send(challenge);
   } else {
     res.sendStatus(403);
   }
@@ -129,10 +132,18 @@ app.get('/webhook', (req, res) => {
 app.use('/api', express.json());
 app.use('/api', configRouter);
 
+// Rate limiter for general routes
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 200, // limit each IP to 200 requests per window
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // Serve frontend static files in production
 const frontendDist = path.join(__dirname, '..', 'frontend', 'dist');
 app.use(express.static(frontendDist));
-app.get('*', (req, res, next) => {
+app.get('*', limiter, (req, res, next) => {
   if (req.path.startsWith('/api') || req.path.startsWith('/webhook') || req.path === '/health') {
     return next();
   }
