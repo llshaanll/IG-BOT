@@ -15,6 +15,7 @@
     "build": "cd frontend && npm install && npm run build"
   },
   "dependencies": {
+    "@anthropic-ai/claude-code": "^2.1.76",
     "axios": "^1.7.0",
     "bullmq": "^5.0.0",
     "dotenv": "^16.4.0",

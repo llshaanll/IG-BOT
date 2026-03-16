@@ -1,4 +1,10 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Resolve local node_modules .bin path for Railway (where global install isn't available)
+const localBin = path.resolve(__dirname, '..', '..', 'node_modules', '.bin');
 
 export class LLMWorker {
   constructor(id) {
@@ -52,9 +58,12 @@ function askCLI(prompt, engine) {
     : ['-p'];
 
   return new Promise((resolve, reject) => {
+    // Prepend local node_modules/.bin to PATH so the CLI is found on Railway
+    const env = { ...process.env, PATH: `${localBin}${path.delimiter}${process.env.PATH}` };
     const proc = spawn(engine, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
-      shell: true, // Required on Windows to find global npm binaries
+      shell: true,
+      env,
     });
     let stdout = '';
     let stderr = '';
