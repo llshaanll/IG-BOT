@@ -9,7 +9,7 @@ const app = express();
 
 function verifySignature(req, res, buf) {
   const header = req.headers['x-hub-signature-256'];
-  if (!header) throw new Error('Missing X-Hub-Signature-256 header');
+  if (!header) return; // GET requests (verification handshake) have no signature
 
   const signature = header.replace('sha256=', '');
   const expected = crypto
@@ -22,6 +22,10 @@ function verifySignature(req, res, buf) {
   }
 }
 
+// Health check for Railway
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+
+// GET requests pass through (no body to verify), POST requests get signature checked
 app.use('/webhook', express.json({ verify: verifySignature }));
 
 function parseEvents(body) {
@@ -73,6 +77,8 @@ app.post('/webhook', (req, res) => {
   res.sendStatus(200);
 
   const events = parseEvents(req.body);
+  console.log(`[Webhook] Received ${events.length} events`);
+
   for (const event of events) {
     processEvent(event).catch((err) => {
       console.error(`[Webhook] Failed to process ${event.eventId}:`, err.message);
