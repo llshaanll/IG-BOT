@@ -1,0 +1,36 @@
+# Security Rules — IG Bot
+
+## Webhook Security
+- X-Hub-Signature-256 MUST be verified on the raw request buffer, BEFORE JSON parsing
+- ACK 200 to Meta IMMEDIATELY, before any async processing
+- VERIFY_TOKEN checked on GET /webhook handshake
+
+## Secrets Management
+- ALL secrets via environment variables: META_APP_SECRET, IG_ACCESS_TOKEN, TELEGRAM_BOT_TOKEN, DATABASE_URL, REDIS_URL
+- NEVER hardcode API keys, tokens, or credentials in source code
+- `.env` in `.gitignore` — only `.env.example` committed (with placeholder values)
+
+## Input Validation
+- ALL external inputs validated via schema library (Zod preferred) before processing
+- No unchecked user input passed to DB queries or templates
+- Parameterized queries ONLY — no string interpolation in SQL
+
+## Anti-Spam & Deduplication
+- Every webhook event checked against `processed_events` table by `event_id`
+- `dm_sent_log` prevents same user receiving same rule's DM twice on same post
+- BullMQ limiter on outgoing queue for Graph API rate limits
+
+## Logging
+- NEVER log passwords, tokens, PII, or access keys
+- Centralized error handling — no unhandled promise rejections in production
+- Structured log format for all error/warning/info messages
+
+## LLM Security
+- No user input injected directly into shell commands
+- LLM CLI spawned via `child_process.spawn` (not `exec`) to prevent shell injection
+- LLM output parsed as JSON — invalid output handled gracefully, never eval'd
+
+## Endpoint Security
+- For every new endpoint: explicitly document SQLi, XSS, CSRF, SSRF, IDOR mitigations
+- Rate limiting on all public-facing endpoints
+- CORS configured for frontend origin only

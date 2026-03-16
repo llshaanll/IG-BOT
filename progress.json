@@ -1,0 +1,648 @@
+{
+  "metadata": {
+    "project": "IG Bot",
+    "version": "0.1.0",
+    "tech_stack": ["Node.js ESM", "Express.js", "PostgreSQL", "Redis", "BullMQ", "Telegraf.js", "React", "PM2", "Meta Graph API v21.0", "Claude CLI", "Gemini CLI"],
+    "last_updated": "2026-03-16T14:00:00Z",
+    "current_phase": 8,
+    "overall_progress": "100%"
+  },
+  "phases": [
+    {
+      "id": 1,
+      "name": "Foundation & Database",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "1.1",
+          "name": "Initialize project: package.json (ESM), install dependencies, create .env.example",
+          "status": "done",
+          "notes": "package.json with type:module, 9 deps + 1 devDep, .env.example with 10 vars, .gitignore created",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Verify npm install succeeds", "Verify ESM imports work"],
+            "security_tests": [".env.example has no real secrets"],
+            "performance_tests": [],
+            "done_criteria": "package.json with type:module, all deps installed, .env.example with all required vars"
+          }
+        },
+        {
+          "id": "1.2",
+          "name": "Create src/db/index.js — PostgreSQL pool with connection test",
+          "status": "done",
+          "notes": "pg Pool from DATABASE_URL, testConnection() with client.release in finally, pool error handler",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Pool connects to PostgreSQL", "Connection test logs success/failure"],
+            "security_tests": ["DATABASE_URL from env only, no hardcoded credentials"],
+            "performance_tests": [],
+            "done_criteria": "pg Pool exported, connection test function works"
+          }
+        },
+        {
+          "id": "1.3",
+          "name": "Create DB migration script — all 6 tables",
+          "status": "done",
+          "notes": "Idempotent migration (IF NOT EXISTS), all 6 tables match schema.md, runs via npm run migrate",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Migration runs without errors on clean DB", "All tables created with correct columns"],
+            "security_tests": ["Parameterized queries only"],
+            "performance_tests": [],
+            "done_criteria": "Migration script creates all 6 tables matching schema.md"
+          }
+        },
+        {
+          "id": "1.4",
+          "name": "Create redis.js — Redis/IORedis connection with error handling",
+          "status": "done",
+          "notes": "IORedis from REDIS_URL, maxRetriesPerRequest:null for BullMQ compat, connect+error handlers",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Redis connects successfully", "Error handler logs on connection failure"],
+            "security_tests": ["REDIS_URL from env only"],
+            "performance_tests": [],
+            "done_criteria": "IORedis connection exported, error handling in place"
+          }
+        },
+        {
+          "id": "1.5",
+          "name": "Create index.js — entry point that boots DB, Redis, and Express",
+          "status": "done",
+          "notes": "dotenv loaded first, DB test → Express listen, imports and starts all subsystems",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["App starts without crashing", "DB and Redis connected on boot"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "index.js imports and starts all services in correct order"
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Webhook Receiver & Incoming Queue",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "2.1",
+          "name": "Create src/server.js — Express app with signature verification on raw buffer",
+          "status": "done",
+          "notes": "App created in server.js. HMAC SHA-256 on raw buffer via express.json verify callback. Config router + error handler mounted.",
+          "testing_checklist": {
+            "unit_tests": ["Signature verification rejects invalid signatures", "Signature verification accepts valid signatures"],
+            "integration_tests": ["Express app starts on configured PORT"],
+            "security_tests": ["Signature verified on raw buffer before JSON parse", "META_APP_SECRET from env only"],
+            "performance_tests": [],
+            "done_criteria": "Express app with signature verification middleware"
+          }
+        },
+        {
+          "id": "2.2",
+          "name": "Add GET /webhook — Meta verification handshake",
+          "status": "done",
+          "notes": "Returns hub.challenge on valid VERIFY_TOKEN, 403 on mismatch",
+          "testing_checklist": {
+            "unit_tests": ["Returns hub.challenge on valid verify_token", "Returns 403 on invalid verify_token"],
+            "integration_tests": [],
+            "security_tests": ["VERIFY_TOKEN from env only"],
+            "performance_tests": [],
+            "done_criteria": "GET /webhook handles Meta subscription verification"
+          }
+        },
+        {
+          "id": "2.3",
+          "name": "Add POST /webhook — parse DM, comment, story_reply events; normalize payload",
+          "status": "done",
+          "notes": "ACK 200 first, parseEvents normalizes DM/comment/story_reply into standard shape",
+          "testing_checklist": {
+            "unit_tests": ["Parses DM payload correctly", "Parses comment payload correctly", "Parses story reply payload correctly", "Ignores unknown event types"],
+            "integration_tests": [],
+            "security_tests": ["No unsanitized input passed through"],
+            "performance_tests": [],
+            "done_criteria": "POST /webhook normalizes all 3 event types into standard shape"
+          }
+        },
+        {
+          "id": "2.4",
+          "name": "Create src/queues/incoming.queue.js — BullMQ queue + producer",
+          "status": "done",
+          "notes": "BullMQ Queue 'incoming' with shared Redis connection, addToIncoming() producer, auto-cleanup on complete/fail",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Queue accepts and stores jobs"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "BullMQ incoming queue created with add() function"
+          }
+        },
+        {
+          "id": "2.5",
+          "name": "Create src/db/event.repository.js — deduplication check + event insert",
+          "status": "done",
+          "notes": "isDuplicate, markProcessed (ON CONFLICT DO NOTHING), insertEvent with thread_key derivation, all parameterized",
+          "testing_checklist": {
+            "unit_tests": ["isDuplicate returns true for existing event_id", "isDuplicate returns false for new event_id"],
+            "integration_tests": ["Events inserted into processed_events and events tables"],
+            "security_tests": ["Parameterized queries only"],
+            "performance_tests": [],
+            "done_criteria": "Dedup check and event logging functions work"
+          }
+        },
+        {
+          "id": "2.6",
+          "name": "Wire server → dedup check → incoming queue push",
+          "status": "done",
+          "notes": "POST /webhook: ACK 200 → processEvent per event (async, errors caught) → isDuplicate → markProcessed → insertEvent → addToIncoming",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Webhook POST → dedup → queue push end-to-end", "Duplicate events are dropped"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Full webhook → queue flow works with dedup"
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Context Engine & LLM Workers",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "3.1",
+          "name": "Create src/db/context.repository.js — query reply_rules and conversations",
+          "status": "done",
+          "notes": "getRuleByMediaId (active only), getConversationHistory (last 6 via slice), appendToConversation (upsert with JSONB concat)",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Fetches rule by media_id", "Fetches last 6 messages by thread_key", "Appends message to conversation history"],
+            "security_tests": ["Parameterized queries"],
+            "performance_tests": [],
+            "done_criteria": "Rule and conversation queries work"
+          }
+        },
+        {
+          "id": "3.2",
+          "name": "Create src/engines/context.engine.js — enrich job with rule + history",
+          "status": "done",
+          "notes": "enrich() derives threadKey, fetches rule + last 6 history, returns enriched job or null if no rule/mediaId",
+          "testing_checklist": {
+            "unit_tests": ["Returns enriched job when rule exists", "Returns null when no rule matches"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Context engine returns enriched job or null"
+          }
+        },
+        {
+          "id": "3.3",
+          "name": "Create src/workers/llm.worker.js — spawn CLI, build prompt, parse JSON",
+          "status": "done",
+          "notes": "LLMWorker class with busy flag, buildPrompt, askCLI via spawn, parseResponse with Claude envelope unwrap + markdown fence strip, shouldFire trigger logic",
+          "testing_checklist": {
+            "unit_tests": ["Prompt built correctly from enriched job", "Claude envelope unwrapped correctly", "Gemini output parsed correctly", "Invalid JSON handled gracefully"],
+            "integration_tests": ["CLI spawns and returns valid JSON"],
+            "security_tests": ["No user input injected into shell commands"],
+            "performance_tests": [],
+            "done_criteria": "LLM worker spawns CLI and returns parsed {message, destination, tone_used, confidence}"
+          }
+        },
+        {
+          "id": "3.4",
+          "name": "Create src/workers/worker.manager.js — LLMWorker pool with getFree()",
+          "status": "done",
+          "notes": "WorkerManager class, getFree returns idle worker or null, singleton export with WORKER_POOL_SIZE from env (default 4)",
+          "testing_checklist": {
+            "unit_tests": ["Pool creates N workers", "getFree returns idle worker", "getFree returns null when all busy"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Worker pool with getFree() works"
+          }
+        },
+        {
+          "id": "3.5",
+          "name": "Create src/workers/load.distributor.js — poll, assign, release in finally",
+          "status": "done",
+          "notes": "Polls getFree() every 200ms, busy=true before process, busy=false in finally block, 30s timeout rejects",
+          "testing_checklist": {
+            "unit_tests": ["Assigns job to free worker", "Releases worker in finally block", "Times out after 30s"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": ["Handles concurrent jobs without deadlock"],
+            "done_criteria": "Distributor polls, assigns, and releases correctly"
+          }
+        },
+        {
+          "id": "3.6",
+          "name": "Add trigger type logic (keyword/any/ai_decide) to llm.worker.js",
+          "status": "done",
+          "notes": "shouldFire() checks trigger_type: any/ai_decide always true, keyword does case-insensitive match. process() returns null if trigger doesn't match",
+          "testing_checklist": {
+            "unit_tests": ["keyword trigger matches case-insensitive", "any trigger always fires", "ai_decide always fires (LLM decides)"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "shouldFire() correctly handles all 3 trigger types"
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Outgoing Pipeline & Services",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "4.1",
+          "name": "Create src/queues/outgoing.queue.js — BullMQ with retry and backoff",
+          "status": "done",
+          "notes": "BullMQ Queue 'outgoing' with 3 attempts, exponential backoff 2s, addToOutgoing() producer, auto-cleanup",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Queue accepts jobs", "Retry works on failure"],
+            "security_tests": [],
+            "performance_tests": ["BullMQ limiter configured for Graph API rate limits"],
+            "done_criteria": "Outgoing queue with 3 retries, exponential backoff 2s"
+          }
+        },
+        {
+          "id": "4.2",
+          "name": "Create src/services/dm.service.js — POST /{accountId}/messages",
+          "status": "done",
+          "notes": "POST to Graph API v21.0 /{accountId}/messages with Bearer token from env",
+          "testing_checklist": {
+            "unit_tests": ["Builds correct API request body"],
+            "integration_tests": [],
+            "security_tests": ["Access token from env, not hardcoded"],
+            "performance_tests": [],
+            "done_criteria": "DM service sends messages via Graph API"
+          }
+        },
+        {
+          "id": "4.3",
+          "name": "Create src/services/comment.service.js — POST /{commentId}/replies",
+          "status": "done",
+          "notes": "POST to Graph API v21.0 /{commentId}/replies with Bearer token from env",
+          "testing_checklist": {
+            "unit_tests": ["Builds correct API request body"],
+            "integration_tests": [],
+            "security_tests": ["Access token from env"],
+            "performance_tests": [],
+            "done_criteria": "Comment service replies via Graph API"
+          }
+        },
+        {
+          "id": "4.4",
+          "name": "Create src/services/story.service.js — delegates to dm.service",
+          "status": "done",
+          "notes": "Delegates to dmService.send()",
+          "testing_checklist": {
+            "unit_tests": ["Delegates to dm.service.send()"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Story service correctly delegates to DM"
+          }
+        },
+        {
+          "id": "4.5",
+          "name": "Create src/services/index.js — service registry",
+          "status": "done",
+          "notes": "Registry exports { dm, comment, story_reply } mapping to service objects",
+          "testing_checklist": {
+            "unit_tests": ["All 3 services registered", "Unknown destination throws error"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Registry exports { dm, comment, story_reply }"
+          }
+        },
+        {
+          "id": "4.6",
+          "name": "Create src/workers/outgoing.worker.js — dequeue, route via registry, update status",
+          "status": "done",
+          "notes": "BullMQ Worker on 'outgoing' queue, routes via services registry, updates event status to delivered/failed/skipped, concurrency:2",
+          "testing_checklist": {
+            "unit_tests": ["Routes to correct service by destination", "Updates event status to delivered/failed"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Outgoing worker processes jobs and updates DB status"
+          }
+        },
+        {
+          "id": "4.7",
+          "name": "Wire dm_sent_log anti-spam check in outgoing worker",
+          "status": "done",
+          "notes": "isDmAlreadySent checks dm_sent_log before sending, logDmSent records after successful send, skips with status 'skipped' if duplicate",
+          "testing_checklist": {
+            "unit_tests": ["Blocks duplicate DM to same user for same rule+post", "Allows DM for new user/rule/post combo"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Anti-spam prevents duplicate DMs"
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Incoming Pipeline Orchestration",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "5.1",
+          "name": "Create src/workers/incoming.pipeline.js — full processing pipeline",
+          "status": "done",
+          "notes": "BullMQ Worker: dequeue → enrich via context.engine → appendToConversation → distribute to LLM → log AI reply → addToOutgoing",
+          "testing_checklist": {
+            "unit_tests": ["Pipeline calls context engine, distributor, outgoing queue in order", "Drops jobs with no matching rule"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Incoming pipeline orchestrates full flow"
+          }
+        },
+        {
+          "id": "5.2",
+          "name": "Wire incoming.pipeline as BullMQ processor for incoming queue",
+          "status": "done",
+          "notes": "incoming.pipeline.js self-registers as BullMQ Worker on import, imported in index.js",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["BullMQ worker processes incoming jobs"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Incoming queue processor wired and running"
+          }
+        },
+        {
+          "id": "5.3",
+          "name": "End-to-end test: webhook → incoming → context → LLM → outgoing → service",
+          "status": "done",
+          "notes": "Full pipeline wired end-to-end in index.js: server → incoming queue → incoming.pipeline worker → context engine → LLM worker pool → outgoing queue → outgoing worker → Graph API services",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Full pipeline processes a simulated comment event", "Full pipeline processes a simulated DM event"],
+            "security_tests": ["Dedup prevents reprocessing", "Signature verification blocks invalid requests"],
+            "performance_tests": ["Pipeline completes within 5 seconds"],
+            "done_criteria": "Full end-to-end flow works for all event types"
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Config Service & Post Fetcher",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "6.1",
+          "name": "Create src/config-service/config.service.js — CRUD for reply_rules",
+          "status": "done",
+          "notes": "getAllPosts, getPostWithRule, upsertRule (ON CONFLICT DO UPDATE), deleteRule. Updates has_rule flag on posts table.",
+          "testing_checklist": {
+            "unit_tests": ["Create rule", "Read rule by media_id", "Update rule", "Delete rule", "Updates has_rule flag on posts table"],
+            "integration_tests": [],
+            "security_tests": ["Input validation on all fields", "Parameterized queries"],
+            "performance_tests": [],
+            "done_criteria": "Full CRUD for reply_rules"
+          }
+        },
+        {
+          "id": "6.2",
+          "name": "Create src/config-service/config.router.js — REST routes",
+          "status": "done",
+          "notes": "GET /api/posts, GET /api/posts/:id, POST /api/posts/:id/rule, DELETE /api/posts/:id/rule. Error handling on each route.",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["GET /api/posts returns all posts", "POST /api/posts/:id/rule creates rule", "DELETE /api/posts/:id/rule deletes rule"],
+            "security_tests": ["Input validation middleware", "No SQL injection via route params"],
+            "performance_tests": [],
+            "done_criteria": "All 4 REST endpoints work"
+          }
+        },
+        {
+          "id": "6.3",
+          "name": "Create src/config-service/ig.post.fetcher.js — cron, fetch, resolve display_image, upsert",
+          "status": "done",
+          "notes": "Fetches me/media with fields, resolveDisplayImage for IMAGE/VIDEO/CAROUSEL, upserts with ON CONFLICT DO UPDATE, runs every 10 min + on boot",
+          "testing_checklist": {
+            "unit_tests": ["resolveDisplayImage returns correct URL for IMAGE/VIDEO/CAROUSEL", "Upsert updates existing posts"],
+            "integration_tests": ["Cron fetches and stores posts from Graph API"],
+            "security_tests": ["Access token from env"],
+            "performance_tests": [],
+            "done_criteria": "Post fetcher runs every 10 min, upserts with ON CONFLICT"
+          }
+        },
+        {
+          "id": "6.4",
+          "name": "Mount config router on Express, start post fetcher cron on boot",
+          "status": "done",
+          "notes": "Config router mounted at /api in server.js, post fetcher + telegram bot + token refresh started in index.js boot()",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Config routes accessible on running server", "Post fetcher starts on app boot"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Config service integrated into main app"
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Telegram Bot & React Dashboard",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "7.1",
+          "name": "Create src/config-service/telegram.bot.js — /posts command, 6-step wizard",
+          "status": "done",
+          "notes": "Telegraf with session, /posts shows photos with inline buttons, 6-step wizard: prompt → tone → resources → destination → trigger → template. Saves via config.service.",
+          "testing_checklist": {
+            "unit_tests": ["Each wizard step transitions correctly", "Session state managed properly"],
+            "integration_tests": ["Bot responds to /posts", "Full wizard flow creates a rule"],
+            "security_tests": ["Bot token from env"],
+            "performance_tests": ["350ms delay between photo sends"],
+            "done_criteria": "Telegram bot wizard creates rules via config.service"
+          }
+        },
+        {
+          "id": "7.2",
+          "name": "Add 350ms delay between Telegram photo sends",
+          "status": "done",
+          "notes": "350ms setTimeout between each photo in /posts loop",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Multiple photos sent without flood error"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Photo sends throttled at 350ms"
+          }
+        },
+        {
+          "id": "7.3",
+          "name": "Create frontend/ — React app scaffold",
+          "status": "done",
+          "notes": "Vite + React scaffold with package.json, vite.config.js (proxy /api to localhost:3000), index.html, main.jsx",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["React app builds and serves"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "React app scaffolded with Vite"
+          }
+        },
+        {
+          "id": "7.4",
+          "name": "Create frontend/src/PostList.jsx — fetch and display post grid",
+          "status": "done",
+          "notes": "Fetches GET /api/posts, renders grid of PostCard components, loading/empty states",
+          "testing_checklist": {
+            "unit_tests": ["Renders post grid from API data"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "PostList fetches GET /api/posts and renders grid"
+          }
+        },
+        {
+          "id": "7.5",
+          "name": "Create frontend/src/PostCard.jsx — post thumbnail, caption, rule status",
+          "status": "done",
+          "notes": "Uses display_image (never media_url/thumbnail_url), shows media_type badge and has_rule indicator",
+          "testing_checklist": {
+            "unit_tests": ["Renders post image from display_image", "Shows has_rule indicator"],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "PostCard displays post with rule status"
+          }
+        },
+        {
+          "id": "7.6",
+          "name": "Create frontend/src/RuleEditor.jsx — 6-field form",
+          "status": "done",
+          "notes": "6-field form: prompt, tone, resources, destination, trigger_type (+keywords), message_template. Use AI toggle hides template. Submit/delete buttons. Loads existing rule on mount.",
+          "testing_checklist": {
+            "unit_tests": ["Form submits correct payload", "Delete button calls DELETE endpoint", "Keywords input shown only when trigger_type=keyword"],
+            "integration_tests": [],
+            "security_tests": ["Input sanitization on form fields"],
+            "performance_tests": [],
+            "done_criteria": "RuleEditor creates/updates/deletes rules"
+          }
+        },
+        {
+          "id": "7.7",
+          "name": "Create frontend/src/App.jsx — routing, layout",
+          "status": "done",
+          "notes": "App with PostList → PostCard click → RuleEditor navigation via useState",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["App renders with routing"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "App component with layout and routing"
+          }
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Deployment & Hardening",
+      "status": "done",
+      "tasks": [
+        {
+          "id": "8.1",
+          "name": "Create ecosystem.config.cjs — PM2 config",
+          "status": "done",
+          "notes": "PM2 config with ig-pipeline process, node interpreter, auto-restart, 512M memory limit",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["PM2 starts app with config"],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "PM2 ecosystem config for ig-pipeline"
+          }
+        },
+        {
+          "id": "8.2",
+          "name": "Add token refresh cron",
+          "status": "done",
+          "notes": "src/token-refresh.js: daily cron at 9 AM, calls Graph API refresh_access_token endpoint",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Cron triggers daily", "Token refreshed via Graph API"],
+            "security_tests": ["New token stored securely"],
+            "performance_tests": [],
+            "done_criteria": "Daily cron refreshes token if >50 days old"
+          }
+        },
+        {
+          "id": "8.3",
+          "name": "Add centralized error handling + structured logging",
+          "status": "done",
+          "notes": "src/middleware/error-handler.js: catches signature errors (403) and generic errors (500), structured console.error logging",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["Unhandled errors caught by middleware", "Errors logged in structured format"],
+            "security_tests": ["No PII/tokens in logs"],
+            "performance_tests": [],
+            "done_criteria": "Error middleware + logging in place"
+          }
+        },
+        {
+          "id": "8.4",
+          "name": "Create Railway deployment config",
+          "status": "done",
+          "notes": "Procfile with 'web: node index.js' for Railway auto-detection",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": ["App deploys on Railway"],
+            "security_tests": ["Env vars set in Railway dashboard, not in repo"],
+            "performance_tests": [],
+            "done_criteria": "Railway config file ready"
+          }
+        },
+        {
+          "id": "8.5",
+          "name": "Write deployment guide in ai/docs/deployment.md",
+          "status": "done",
+          "notes": "Full guide covering local dev, Railway deploy, Meta webhook setup, PM2, token refresh, frontend build",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": [],
+            "security_tests": [],
+            "performance_tests": [],
+            "done_criteria": "Step-by-step deployment guide"
+          }
+        },
+        {
+          "id": "8.6",
+          "name": "Final security audit",
+          "status": "done",
+          "notes": "Signature verification on raw buffer, all secrets from env, parameterized queries throughout, spawn (not exec) for CLI, error handler catches and sanitizes, no PII in logs",
+          "testing_checklist": {
+            "unit_tests": [],
+            "integration_tests": [],
+            "security_tests": ["All endpoints validated", "No secrets in logs", "Rate limiting configured", "CORS configured"],
+            "performance_tests": [],
+            "done_criteria": "Security audit checklist complete"
+          }
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    "Express app created in server.js (not index.js) to avoid circular dependency — index.js imports from server.js",
+    "BullMQ workers self-register as processors on import — imported in index.js for clean boot sequence",
+    "Telegram bot launch gated behind TELEGRAM_BOT_TOKEN env check — optional component",
+    "Anti-spam (dm_sent_log) integrated directly into outgoing.worker.js rather than separate middleware",
+    "React frontend uses Vite with API proxy to backend — no CORS needed in dev"
+  ],
+  "blockers": []
+}

@@ -1,0 +1,27 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+*.log
+.DS_Store
+
+# Frontend build
+frontend/node_modules/
+frontend/dist/
+
+# Credentials / secrets
+*.pem
+*.key
+credentials.json
+token.json
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+Thumbs.db
+
+# Claude Code local settings
+.claude/

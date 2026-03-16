@@ -1,0 +1,112 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import { isDuplicate, markProcessed, insertEvent } from './db/event.repository.js';
+import { addToIncoming } from './queues/incoming.queue.js';
+import configRouter from './config-service/config.router.js';
+import { errorHandler } from './middleware/error-handler.js';
+
+const app = express();
+
+function verifySignature(req, res, buf) {
+  const header = req.headers['x-hub-signature-256'];
+  if (!header) throw new Error('Missing X-Hub-Signature-256 header');
+
+  const signature = header.replace('sha256=', '');
+  const expected = crypto
+    .createHmac('sha256', process.env.META_APP_SECRET)
+    .update(buf)
+    .digest('hex');
+
+  if (signature !== expected) {
+    throw new Error('Invalid webhook signature');
+  }
+}
+
+app.use('/webhook', express.json({ verify: verifySignature }));
+
+function parseEvents(body) {
+  const events = [];
+
+  for (const entry of body.entry ?? []) {
+    const accountId = entry.id;
+
+    // DMs and story replies
+    for (const msg of entry.messaging ?? []) {
+      const isStoryReply = msg.referral?.source?.type === 'STORY';
+
+      events.push({
+        eventId: msg.message?.mid,
+        type: isStoryReply ? 'story_reply' : 'dm',
+        mediaId: isStoryReply ? msg.referral.source.id : null,
+        commentId: null,
+        senderId: msg.sender?.id,
+        fromUserId: msg.sender?.id,
+        fromUsername: null,
+        text: msg.message?.text ?? '',
+        accountId,
+      });
+    }
+
+    // Comments
+    for (const change of entry.changes ?? []) {
+      if (change.field !== 'comments') continue;
+      const v = change.value;
+
+      events.push({
+        eventId: v.id,
+        type: 'comment',
+        mediaId: v.media?.id ?? null,
+        commentId: v.id,
+        senderId: v.from?.id,
+        fromUserId: v.from?.id,
+        fromUsername: v.from?.username ?? null,
+        text: v.text ?? '',
+        accountId,
+      });
+    }
+  }
+
+  return events;
+}
+
+app.post('/webhook', (req, res) => {
+  res.sendStatus(200);
+
+  const events = parseEvents(req.body);
+  for (const event of events) {
+    processEvent(event).catch((err) => {
+      console.error(`[Webhook] Failed to process ${event.eventId}:`, err.message);
+    });
+  }
+});
+
+async function processEvent(event) {
+  if (!event.eventId) return;
+
+  if (await isDuplicate(event.eventId)) {
+    console.log(`[Webhook] Duplicate skipped: ${event.eventId}`);
+    return;
+  }
+
+  await markProcessed(event.eventId);
+  await insertEvent(event);
+  await addToIncoming(event);
+  console.log(`[Webhook] Queued ${event.type} from ${event.fromUserId}: ${event.eventId}`);
+}
+
+app.get('/webhook', (req, res) => {
+  if (req.query['hub.verify_token'] === process.env.VERIFY_TOKEN) {
+    res.send(req.query['hub.challenge']);
+  } else {
+    res.sendStatus(403);
+  }
+});
+
+// JSON body parser for config API routes
+app.use('/api', express.json());
+app.use('/api', configRouter);
+
+// Centralized error handler
+app.use(errorHandler);
+
+export { app };

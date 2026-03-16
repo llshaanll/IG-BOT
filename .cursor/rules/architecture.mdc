@@ -1,0 +1,41 @@
+# Architecture Rules — IG Bot
+
+## Layer Boundaries
+
+| Layer | Responsibility | Hard Rules |
+|-------|---------------|------------|
+| `server.js` / Routes | HTTP transport, webhook verification, request parsing | MUST NOT touch DB directly |
+| Services (`config.service.js`, etc.) | Business logic, CRUD operations | MUST NOT import `req`/`res` or Express objects |
+| Repositories (`context.repository.js`, `event.repository.js`) | Data access, SQL queries | No business logic, parameterized queries only |
+| Workers (`llm.worker.js`, `incoming.pipeline.js`, `outgoing.worker.js`) | Queue processing, LLM orchestration | Single responsibility per file |
+| Middleware | Signature verification, error handling | Cross-cutting concerns only |
+
+## IG Pipeline Layer Ownership
+
+Each file owns exactly ONE responsibility:
+- `server.js` → receive + verify webhook, push to incoming queue
+- `context.engine.js` → fetch rule + conversation history, return enriched job
+- `load.distributor.js` → poll for free worker, assign, release in finally
+- `worker.manager.js` → own the LLMWorker pool
+- `llm.worker.js` → spawn CLI, build prompt, parse output
+- `incoming.pipeline.js` → orchestrate: enrich → distribute
+- `outgoing.worker.js` → dequeue, route to service, update status
+- Service files → call ONE Graph API endpoint each
+- `config.service.js` → CRUD for reply_rules
+- `ig.post.fetcher.js` → poll IG API, resolve display_image, upsert
+
+## Forbidden Patterns
+
+- Controllers/routes importing directly from repositories or raw DB clients
+- Services importing Express request/response objects
+- Raw SQL strings scattered across files (centralize in repositories)
+- Circular dependencies between layers
+- Business logic inside route definitions
+- Mixing queue producer and consumer logic in the same file
+
+## Service Registry Pattern
+
+New outgoing channels MUST:
+1. Create a new service file in `src/services/`
+2. Register it in `src/services/index.js`
+3. No other files should need changes

@@ -1,0 +1,46 @@
+# Coding Standards — IG Bot
+
+## Module System
+- Node.js ESM exclusively (`"type": "module"` in package.json)
+- Use `import`/`export`, never `require()`/`module.exports`
+- File extensions in imports where required by Node ESM
+
+## Naming Conventions
+- Files: `kebab.case.js` (e.g., `llm.worker.js`, `context.engine.js`)
+- Variables/functions: `camelCase`
+- Classes: `PascalCase`
+- Constants: `UPPER_SNAKE_CASE`
+- Database columns: `snake_case`
+
+## Error Handling
+- Always use try/catch in async functions
+- Workers: `busy = false` MUST be in `finally` block
+- BullMQ workers: errors caught and logged, job marked failed
+- Never swallow errors silently — log and re-throw or handle explicitly
+
+## Database
+- All queries via `pg` Pool with parameterized placeholders ($1, $2, ...)
+- Connection pool shared via `src/db/index.js` singleton
+- Migrations in dedicated script — not inline in application code
+
+## Queue Patterns
+- BullMQ for both incoming and outgoing queues
+- Outgoing queue: 3 retries, exponential backoff starting at 2s
+- Always separate producer (queue.add) and consumer (Worker) concerns
+
+## LLM Integration
+- Spawn via `child_process.spawn`, never `exec`
+- Claude: use `--output-format json`, unwrap `{ "result": "..." }` envelope
+- Gemini: parse stdout directly (no envelope)
+- Prompt MUST instruct JSON-only output — no markdown, no preamble
+- Always handle malformed LLM output gracefully
+
+## React Frontend
+- Functional components with hooks
+- Axios for API calls to config service
+- Always use `display_image` from posts — never `media_url` or `thumbnail_url` directly
+
+## Environment
+- All config via `process.env`
+- `.env.example` with all required vars (placeholder values only)
+- Node.js >= 18 required
